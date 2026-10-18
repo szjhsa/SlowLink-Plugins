@@ -36,11 +36,23 @@ class BuiltinBusinessMatchTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.hooks = load_hooks()
-
-    def match(self, text):
-        return self.hooks.match_plugin_event(
-            {"text": text, "normalized": text, "compact": text}
+        rules = json.loads(
+            (ROOT / "plugins" / "builtin" / "rules.json").read_text(
+                encoding="utf-8-sig"
+            )
         )
+        cls.format_gates = rules.get("format_gates") or {}
+
+    def match(self, text, rule_type=""):
+        payload = {
+            "text": text,
+            "normalized": text,
+            "compact": text,
+            "format_gates": self.format_gates,
+        }
+        if rule_type:
+            payload["rule_policy"] = {"rule_type": rule_type}
+        return self.hooks.match_plugin_event(payload)
 
     def test_instruction_text_does_not_trigger_business_rules(self):
         for text in (
@@ -246,6 +258,75 @@ class BuiltinBusinessMatchTests(unittest.TestCase):
                 result = self.match(text)
                 self.assertIsInstance(result, dict)
                 self.assertEqual(result.get("rule_type"), "lottery")
+
+    def test_unstructured_lottery_marker_is_suppressed_by_format_gate(self):
+        result = self.match("🍀 祝所有参与者好运！", rule_type="lottery")
+
+        self.assertIsInstance(result, dict)
+        self.assertFalse(result.get("matched"))
+        self.assertTrue(result.get("suppressed"))
+        self.assertTrue(str(result.get("reason") or "").startswith("format_"))
+
+    def test_format_gate_does_not_override_plain_user_keyword(self):
+        result = self.match("🍀 祝所有参与者好运！", rule_type="keyword")
+
+        self.assertIsInstance(result, dict)
+        self.assertTrue(result.get("matched"))
+        self.assertEqual(result.get("rule_type"), "lottery")
+
+    def test_structured_lottery_marker_passes_format_gate(self):
+        text = (
+            "🍀 祝所有参与者好运！\n"
+            "🎁 奖品内容：注册码 x1\n"
+            "⏰ 截止时间：2026-10-20 20:00"
+        )
+
+        result = self.match(text, rule_type="lottery")
+
+        self.assertIsInstance(result, dict)
+        self.assertTrue(result.get("matched"))
+        self.assertEqual(result.get("rule_type"), "lottery")
+
+    def test_activity_instruction_with_prize_screenshot_is_not_lottery_result(self):
+        text = (
+            "🎰 Vidora x ChaPanda 福利派送\n\n"
+            "📮 抽奖条件:\n"
+            "🎫 加入-Vidora 交流\n\n"
+            "🎁 奖品内容:\n"
+            "Vidora永久兑换码 × 2\n"
+            "茶百道公益注册码 × 10\n\n"
+            "💡 活动说明:\n"
+            "请于开奖后1小时内，携带Bot中的完整有效中奖信息截图，"
+            "私信发送给 @JingCaiDiJiaBot。\n\n"
+            "📅 开奖日期:(UTC+8)\n"
+            "2026年10月12日 17时00分00秒"
+        )
+
+        result = self.match(text, rule_type="lottery")
+
+        self.assertIsInstance(result, dict)
+        self.assertTrue(result.get("matched"))
+        self.assertEqual(result.get("rule_type"), "lottery")
+
+    def test_markdown_lottery_fields_pass_format_gate(self):
+        text = "🎰 **【抽奖】**\n\n🎁 **奖品内容:**\nMDL 注册码"
+
+        result = self.match(text, rule_type="lottery")
+
+        self.assertIsInstance(result, dict)
+        self.assertTrue(result.get("matched"))
+        self.assertEqual(result.get("rule_type"), "lottery")
+
+    def test_registration_announcement_requires_structural_fields(self):
+        structured = self.match(
+            "🫧 管理员 已开启 自由注册\n"
+            "🎫 总注册限制 | 500\n"
+            "🎟️ 已注册人数 | 383",
+            rule_type="keyword",
+        )
+
+        self.assertIsInstance(structured, dict)
+        self.assertTrue(structured.get("matched"))
 
 
 if __name__ == "__main__":

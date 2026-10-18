@@ -22,6 +22,72 @@ def read_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def validate_format_gates(rules: dict) -> None:
+    gates = rules.get("format_gates")
+    if gates is None:
+        return
+    if not isinstance(gates, dict):
+        raise ValueError("format_gates must be an object")
+    for name, profile in gates.items():
+        if not isinstance(profile, dict):
+            raise ValueError(f"format_gates.{name} must be an object")
+        applies_to = profile.get("applies_to_rule_types", [])
+        if not isinstance(applies_to, list) or not all(
+            isinstance(value, str) and value.strip() for value in applies_to
+        ):
+            raise ValueError(
+                f"format_gates.{name}.applies_to_rule_types must be a string list"
+            )
+        for field in ("all", "any", "exclude"):
+            values = profile.get(field, [])
+            if not isinstance(values, list) or not all(
+                isinstance(value, str) and value.strip() for value in values
+            ):
+                raise ValueError(f"format_gates.{name}.{field} must be a string list")
+        patterns = profile.get("regex_min_hits_patterns", [])
+        if not isinstance(patterns, list):
+            raise ValueError(
+                f"format_gates.{name}.regex_min_hits_patterns must be a list"
+            )
+        for index, pattern in enumerate(patterns):
+            if not isinstance(pattern, str) or not pattern.strip():
+                raise ValueError(
+                    f"format_gates.{name}.regex_min_hits_patterns.{index} is invalid"
+                )
+            try:
+                re.compile(pattern)
+            except re.error as exc:
+                raise ValueError(
+                    f"format_gates.{name}.regex_min_hits_patterns.{index}: {exc}"
+                ) from exc
+        regex_any = profile.get("regex_any", [])
+        if not isinstance(regex_any, list):
+            raise ValueError(f"format_gates.{name}.regex_any must be a list")
+        for index, pattern in enumerate(regex_any):
+            if not isinstance(pattern, str) or not pattern.strip():
+                raise ValueError(f"format_gates.{name}.regex_any.{index} is invalid")
+            try:
+                re.compile(pattern)
+            except re.error as exc:
+                raise ValueError(
+                    f"format_gates.{name}.regex_any.{index}: {exc}"
+                ) from exc
+        try:
+            min_hits = int(profile.get("regex_min_hits", 0) or 0)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                f"format_gates.{name}.regex_min_hits must be an integer"
+            ) from exc
+        if min_hits < 0:
+            raise ValueError(
+                f"format_gates.{name}.regex_min_hits must be non-negative"
+            )
+        if min_hits > len(patterns):
+            raise ValueError(
+                f"format_gates.{name}.regex_min_hits exceeds pattern count"
+            )
+
+
 def validate_plugin(plugin_id: str) -> dict:
     if not PLUGIN_ID_RE.fullmatch(plugin_id):
         raise ValueError(f"invalid plugin id: {plugin_id}")
@@ -35,6 +101,7 @@ def validate_plugin(plugin_id: str) -> dict:
     for section in ("matcher", "code_rules", "dedup", "rule_types", "rule_generator", "flow"):
         if not isinstance(rules.get(section), dict):
             raise ValueError(f"rules.json missing section: {section}")
+    validate_format_gates(rules)
     dynamic_patterns = rules["dedup"].get("dynamic_line_patterns", [])
     if not isinstance(dynamic_patterns, list):
         raise ValueError("dedup.dynamic_line_patterns must be a list")
