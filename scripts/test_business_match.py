@@ -346,6 +346,20 @@ class BuiltinBusinessMatchTests(unittest.TestCase):
         self.assertTrue(result.get("matched"))
         self.assertEqual(result.get("rule_type"), "lottery")
 
+    def test_registration_with_past_deadline_is_not_lottery_expired(self):
+        text = (
+            "🫧 管理员 已开启 自由注册\n"
+            "🎫 总注册限制 | 500\n"
+            "🎟️ 已注册人数 | 383\n"
+            "⏰ 截止时间：2020-01-01 12:00"
+        )
+
+        result = self.match(text, rule_type="keyword")
+
+        self.assertIsInstance(result, dict)
+        self.assertTrue(result.get("matched"))
+        self.assertEqual(result.get("rule_type"), "keyword")
+
     def test_registration_announcement_requires_structural_fields(self):
         structured = self.match(
             "🫧 管理员 已开启 自由注册\n"
