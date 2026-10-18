@@ -42,6 +42,7 @@ class BuiltinBusinessMatchTests(unittest.TestCase):
             )
         )
         cls.format_gates = rules.get("format_gates") or {}
+        cls.matcher_config = rules.get("matcher") or {}
 
     def match(self, text, rule_type=""):
         payload = {
@@ -49,6 +50,7 @@ class BuiltinBusinessMatchTests(unittest.TestCase):
             "normalized": text,
             "compact": text,
             "format_gates": self.format_gates,
+            "config": self.matcher_config,
         }
         if rule_type:
             payload["rule_policy"] = {"rule_type": rule_type}
@@ -92,7 +94,7 @@ class BuiltinBusinessMatchTests(unittest.TestCase):
                 "🎉 刮刮乐\n\n"
                 "🎁 奖品：\n"
                 "  ▸ 10元代金券 x1\n\n"
-                "⏰ 截止时间：2026-10-01 20:00",
+                "⏰ 截止时间：2099-10-01 20:00",
                 "lottery",
             ),
             (
@@ -243,13 +245,13 @@ class BuiltinBusinessMatchTests(unittest.TestCase):
                 "新的抽奖已经创建\n"
                 "抽奖信息\n"
                 "抽奖 ID：7c7e5526-b5e1-497a-98a0-e5f01a7a732f\n"
-                "开奖时间：2026-10-02 20:00"
+                "开奖时间：2099-10-02 20:00"
             ),
             (
                 "🎁 抽奖活动已开始！\n"
                 "🎁 奖品：\n"
                 "  ▸ 月卡 x1\n"
-                "⏰ 截止时间：2026-10-02 20:00"
+                "⏰ 截止时间：2099-10-02 20:00"
             ),
         )
 
@@ -278,7 +280,7 @@ class BuiltinBusinessMatchTests(unittest.TestCase):
         text = (
             "🍀 祝所有参与者好运！\n"
             "🎁 奖品内容：注册码 x1\n"
-            "⏰ 截止时间：2026-10-20 20:00"
+            "⏰ 截止时间：2099-10-20 20:00"
         )
 
         result = self.match(text, rule_type="lottery")
@@ -299,7 +301,7 @@ class BuiltinBusinessMatchTests(unittest.TestCase):
             "请于开奖后1小时内，携带Bot中的完整有效中奖信息截图，"
             "私信发送给 @JingCaiDiJiaBot。\n\n"
             "📅 开奖日期:(UTC+8)\n"
-            "2026年10月12日 17时00分00秒"
+            "2099年10月12日 17时00分00秒"
         )
 
         result = self.match(text, rule_type="lottery")
@@ -310,6 +312,33 @@ class BuiltinBusinessMatchTests(unittest.TestCase):
 
     def test_markdown_lottery_fields_pass_format_gate(self):
         text = "🎰 **【抽奖】**\n\n🎁 **奖品内容:**\nMDL 注册码"
+
+        result = self.match(text, rule_type="lottery")
+
+        self.assertIsInstance(result, dict)
+        self.assertTrue(result.get("matched"))
+        self.assertEqual(result.get("rule_type"), "lottery")
+
+    def test_expired_lottery_is_suppressed(self):
+        text = (
+            "🎁 抽奖活动已开始！\n"
+            "🎁 奖品：月卡 x1\n"
+            "⏰ 截止时间：2020-01-01 12:00"
+        )
+
+        result = self.match(text, rule_type="lottery")
+
+        self.assertIsInstance(result, dict)
+        self.assertFalse(result.get("matched"))
+        self.assertTrue(result.get("suppressed"))
+        self.assertEqual(result.get("reason"), "lottery_expired")
+
+    def test_future_lottery_is_not_suppressed_as_expired(self):
+        text = (
+            "🎁 抽奖活动已开始！\n"
+            "🎁 奖品：月卡 x1\n"
+            "⏰ 截止时间：2099-01-01 12:00"
+        )
 
         result = self.match(text, rule_type="lottery")
 
