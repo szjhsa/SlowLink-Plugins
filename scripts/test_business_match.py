@@ -261,6 +261,54 @@ class BuiltinBusinessMatchTests(unittest.TestCase):
                 self.assertIsInstance(result, dict)
                 self.assertEqual(result.get("rule_type"), "lottery")
 
+    def test_structural_lottery_with_changed_title_and_passphrase_triggers(self):
+        text = (
+            "🎉 谷雨 X OWN Ⅹ Amazing 上门送温暖\n"
+            "━━━━━━━━━━━━━━\n\n"
+            "截止时间：\n"
+            "2099年11月14日 20:59:59 UTC+8\n\n"
+            "🎁 奖品\n"
+            "· OWN Ultra 体验卡 x10\n"
+            "· OWN Ultra 周卡 x5\n\n"
+            "参与要求\n"
+            "· 订阅 OWN | 官方交流群\n\n"
+            "🔑 口令：换了一个新口令\n\n"
+            "活动详情\n"
+            "线路说明：普通活动说明。"
+        )
+
+        result = self.match(text, rule_type="lottery")
+
+        self.assertIsInstance(result, dict)
+        self.assertTrue(result.get("matched"))
+        self.assertEqual(result.get("rule_type"), "lottery")
+        self.assertEqual(result.get("rule"), "plugin:结构化抽奖事件")
+
+    def test_structural_lottery_requires_multiple_field_groups(self):
+        result = self.match("🎁 奖品\n注册码 x10", rule_type="lottery")
+
+        self.assertIsInstance(result, dict)
+        self.assertFalse(result.get("matched"))
+        self.assertTrue(result.get("suppressed"))
+        self.assertTrue(str(result.get("reason") or "").startswith("format_"))
+
+    def test_structural_lottery_result_is_suppressed(self):
+        text = (
+            "开奖结果\n"
+            "截止时间：2099年11月14日 20:59:59 UTC+8\n"
+            "🎁 奖品\n注册码 x10\n"
+            "参与要求\n订阅官方群\n"
+            "🔑 口令：活动口令\n"
+            "中奖名单\n1. @winner"
+        )
+
+        result = self.match(text, rule_type="lottery")
+
+        self.assertIsInstance(result, dict)
+        self.assertFalse(result.get("matched"))
+        self.assertTrue(result.get("suppressed"))
+        self.assertEqual(result.get("reason"), "lottery_result")
+
     def test_unstructured_lottery_marker_is_suppressed_by_format_gate(self):
         result = self.match("🍀 祝所有参与者好运！", rule_type="lottery")
 
