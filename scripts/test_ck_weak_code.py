@@ -90,6 +90,23 @@ class CkWeakCodeTests(unittest.TestCase):
         self.assertTrue(result and result.get("suppressed"), msg=str(result))
         self.assertEqual(result.get("reason"), "weak_ck_code")
 
+    def test_chinese_sentence_with_glued_digits_is_suppressed(self):
+        # 86219：正文是中文问答，压缩空白后 “115ck” 被并进候选串，曾误判为强码。
+        text = (
+            "登录ck的客户端，没有被再次登录，就不会过期。\n"
+            "━━━━━━━━━━━━━━━\n"
+            "[问题摘要]: 为什么这个115ck老是掉"
+        )
+        self.assertTrue(self.live_rule.search(text))
+        result = self.match(text)
+        self.assertTrue(result and result.get("suppressed"), msg=str(result))
+        self.assertEqual(result.get("reason"), "weak_ck_code")
+
+    def test_real_code_with_nearby_digits_is_not_suppressed(self):
+        text = "115ck AbCdEf123456 可用"
+        result = self.match(text) or {}
+        self.assertFalse(result.get("suppressed"), msg=str(result))
+
     def test_real_ck_code_is_not_suppressed(self):
         text = "CKAbCdEf123456"
         self.assertTrue(self.live_rule.search(text))
